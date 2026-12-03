@@ -32,3 +32,15 @@ Alternativa: cada médico cola o próprio Client ID em Configurações.
 
 ## Aviso
 Sugestões de doses, exames e alertas são auxiliares e editáveis; a decisão é do médico. Documentos são impressos para assinatura manuscrita; o sistema não emite receita digital com ICP-Brasil nem substitui prontuário com certificação SBIS/CFM (NGS2) caso se pretenda eliminar o papel. Veja PLANO.md.
+
+## Importar fichas direto do Google Drive (Google Picker)
+
+O botão **Importar do Google Drive** (menu *Importar fichas*) usa o seletor oficial do Google. Com o escopo `drive.file`, o app só enxerga o que o usuário escolhe ali (documentos ou pasta).
+
+Configuração (uma vez, no mesmo projeto do Google Cloud do login):
+1. **APIs e serviços → Biblioteca →** ative **Google Picker API**.
+2. **APIs e serviços → Credenciais → Criar credenciais → Chave de API.**
+3. Em *Restrições*: **Sites** com `https://SEU-USUARIO.github.io/*` e **Restringir chave** à *Google Picker API*.
+4. Cole a chave em `config.js` (`googlePickerKey`) e publique. A chave é pública por natureza.
+
+Se uma pasta escolhida não entregar os arquivos de dentro, abra a pasta no seletor e selecione os documentos (Ctrl+A).

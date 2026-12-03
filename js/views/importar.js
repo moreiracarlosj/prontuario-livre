@@ -2,18 +2,34 @@
 import { $, $$, esc, icon, toast, fmtDate } from '../util.js';
 import { readFiles, parseText, commitFicha, findExisting } from '../importer.js';
 import { go } from '../actions.js';
+import { pickFromDrive, downloadPicked, getClientId } from '../sync.js';
 
 export function importarView(view) {
   let items = [];
   view.innerHTML = `<h1>Importar consultas anteriores</h1>
   <div class="card"><p style="margin-top:0">Traga o histórico que você já tem para dentro do sistema: cada documento vira uma paciente com o pré-natal e todas as consultas já registradas. Formato reconhecido: <b>NOME / CARTÃO SUS / MOTIVO… / “1ª CONSULTA” / G_P_A, IG (US e DUM) / EF / HD / CD</b> (o mesmo modelo usado no serviço).</p>
-  <ol class="sm" style="padding-left:18px"><li>No Google Drive, selecione os documentos da pasta → clique direito → <b>Fazer download</b> (o Drive entrega um .zip com arquivos .docx).</li><li>Escolha o .zip (ou os .docx) abaixo, ou arraste para esta página. Também vale colar o texto de um documento.</li><li>Confira a prévia (datas, IG, pacientes) e clique em <b>Importar</b>.</li></ol>
-  <label class="btn pri">${icon('upload')} Escolher arquivos (.zip, .docx, .txt)<input type="file" id="files" multiple accept=".zip,.docx,.txt,.html,.htm,.md" hidden></label>
+  <ol class="sm" style="padding-left:18px"><li>Clique em <b>Importar do Google Drive</b> e escolha uma <b>pasta</b> ou vários <b>documentos</b> (Google Docs, .docx, .txt ou .zip).</li><li>Confira a prévia (datas, IG, pacientes) e clique em <b>Importar</b>.</li></ol>
+  <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn pri" id="drive-pick">${icon('cloud')} Importar do Google Drive</button>
+  <label class="btn">${icon('upload')} Do computador (.zip, .docx, .txt)<input type="file" id="files" multiple accept=".zip,.docx,.txt,.html,.htm,.md" hidden></label></div>
+  <div id="pick-msg"></div>
   <details style="margin-top:10px"><summary class="sm">Ou colar o texto de um documento</summary><textarea id="paste" rows="7" placeholder="Cole aqui o conteúdo do documento…" style="margin-top:6px"></textarea><button class="btn sm" id="go-paste" style="margin-top:6px">Analisar texto</button></details>
   <p class="hint">Os arquivos são lidos no seu navegador; nada é enviado a servidores. Já existe uma paciente com o mesmo nome? As consultas são <b>somadas</b> à ficha dela (datas repetidas são ignoradas).</p></div><div id="res"></div>`;
   view.addEventListener('dragover', e => e.preventDefault());
   view.addEventListener('drop', e => { e.preventDefault(); handle([...e.dataTransfer.files]); });
   $('#files', view).onchange = e => handle([...e.target.files]);
+  $('#drive-pick', view).onclick = async () => {
+    const msg = $('#pick-msg', view); msg.innerHTML = '';
+    try {
+      const docs = await pickFromDrive(); if (!docs.length) return;
+      toast('Baixando do Drive…');
+      const { files, emptyFolders } = await downloadPicked(docs, (i, n, nome) => { msg.innerHTML = `<p class="muted sm">Lendo ${i}/${n}: ${esc(nome)}</p>`; });
+      msg.innerHTML = emptyFolders && !files.length ? '<div class="alert warn">Não consegui ler o conteúdo da pasta escolhida. Abra a pasta no seletor e <b>selecione os documentos dentro dela</b> (Ctrl+A seleciona todos).</div>' : '';
+      await handle(files);
+    } catch (e) {
+      msg.innerHTML = e.noKey ? `<div class="alert warn"><b>${esc(e.message)}</b><br>Quem administra o site precisa ativar a <i>Google Picker API</i> e informar a chave em <code>config.js</code> (veja o README). Enquanto isso, baixe os arquivos do Drive e use <b>Do computador</b>.</div>` : '';
+      if (!e.noKey) toast(e.message, 'err');
+    }
+  };
   $('#go-paste', view).onclick = () => { const t = $('#paste', view).value.trim(); if (!t) return; items = [{ f: parseText(t, 'texto colado'), on: true }]; draw(); };
   async function handle(files) {
     if (!files.length) return; toast('Lendo arquivos…');

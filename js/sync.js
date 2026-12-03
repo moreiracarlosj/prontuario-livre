@@ -12,6 +12,7 @@ const setStatus = (status, msg = '') => { syncInfo.status = status; syncInfo.msg
 
 export const getClientId = () => localStorage.getItem('pl_cid') || window.APP_CONFIG?.googleClientId || '';
 export const setClientId = v => (v ? localStorage.setItem('pl_cid', v.trim()) : localStorage.removeItem('pl_cid'));
+export const getPickerKey = () => localStorage.getItem('pl_pk') || window.APP_CONFIG?.googlePickerKey || '';
 export const wasConnected = () => localStorage.getItem('pl_drive') === '1';
 export const folderUrl = () => (state.meta.drive?.folderId ? `https://drive.google.com/drive/folders/${state.meta.drive.folderId}` : '');
 
@@ -111,6 +112,60 @@ export async function exportDocToDrive(key, nome, html) {
     ex[key] = id;
   }
   saveMeta(); return `https://docs.google.com/document/d/${id}/edit`;
+}
+
+// ---- Importação a partir do Drive: seletor oficial do Google (Picker) ----
+// Com o escopo drive.file o app só acessa o que o usuário escolhe aqui (arquivos ou pastas).
+function loadScript(src) {
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Não foi possível carregar o seletor do Google Drive. Verifique sua internet.')); document.head.append(s); });
+}
+export async function pickFromDrive() {
+  const key = getPickerKey(), cid = getClientId();
+  if (!cid) throw new Error('O login do Google não está configurado neste site.');
+  if (!key) throw Object.assign(new Error('O seletor do Drive ainda não foi configurado (falta a chave de API do Google Picker).'), { noKey: true });
+  await getToken(true);
+  if (!window.gapi?.load) await loadScript('https://apis.google.com/js/api.js');
+  await new Promise(r => gapi.load('picker', { callback: r }));
+  return new Promise((res, rej) => {
+    const P = google.picker;
+    const files = new P.DocsView(P.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(true).setMode(P.DocsViewMode.LIST);
+    const recent = new P.DocsView(P.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(true).setOwnedByMe(true).setMode(P.DocsViewMode.LIST);
+    new P.PickerBuilder().setAppId(cid.split('-')[0]).setOAuthToken(token).setDeveloperKey(key).setLocale('pt-BR')
+      .setTitle('Escolha as fichas ou a pasta com as fichas').addView(files).addView(recent).enableFeature(P.Feature.MULTISELECT_ENABLED)
+      .setCallback(d => {
+        if (d.action === P.Action.PICKED) res(d.docs.map(x => ({ id: x.id, name: x.name, mimeType: x.mimeType, modified: x.lastEditedUtc })));
+        else if (d.action === P.Action.CANCEL) res([]);
+      }).build().setVisible(true);
+  });
+}
+// Baixa os itens escolhidos como objetos File (Google Docs viram texto; .docx/.zip/.txt vêm como estão)
+export async function downloadPicked(docs, onProgress = () => { }) {
+  await getToken(false); const out = []; let emptyFolders = 0;
+  const FOLDER_T = 'application/vnd.google-apps.folder', GDOC = 'application/vnd.google-apps.document';
+  const list = [];
+  for (const d of docs) {
+    if (d.mimeType === FOLDER_T) {
+      let n = 0, pt = '';
+      do {
+        const q = encodeURIComponent(`'${d.id}' in parents and trashed=false`);
+        const j = await (await g(`https://www.googleapis.com/drive/v3/files?q=${q}&pageSize=1000&fields=nextPageToken,files(id,name,mimeType,modifiedTime)${pt ? '&pageToken=' + pt : ''}`)).json();
+        for (const f of j.files || []) if (f.mimeType !== FOLDER_T) { list.push({ id: f.id, name: f.name, mimeType: f.mimeType, modified: f.modifiedTime }); n++; }
+        pt = j.nextPageToken || '';
+      } while (pt);
+      if (!n) emptyFolders++;
+    } else list.push(d);
+  }
+  let i = 0;
+  for (const d of list) {
+    onProgress(++i, list.length, d.name);
+    const lm = d.modified ? new Date(d.modified).getTime() : Date.now();
+    try {
+      if (d.mimeType === GDOC) { const t = await (await g(`https://www.googleapis.com/drive/v3/files/${d.id}/export?mimeType=text/plain`)).text(); out.push(new File([t], /\.\w{2,4}$/.test(d.name) ? d.name : d.name + '.txt', { lastModified: lm })); }
+      else if (d.mimeType?.startsWith('application/vnd.google-apps.')) continue;
+      else out.push(new File([await (await g(`https://www.googleapis.com/drive/v3/files/${d.id}?alt=media`)).blob()], d.name, { lastModified: lm }));
+    } catch (e) { if (e.status === 404 || e.status === 403) continue; throw e; }
+  }
+  return { files: out, emptyFolders };
 }
 
 export async function syncNow({ interactive = false } = {}) {
