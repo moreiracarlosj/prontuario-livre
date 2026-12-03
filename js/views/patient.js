@@ -8,16 +8,19 @@ import { encounterBody } from '../docs.js';
 import { pnInfo, fmtIG } from '../clinical.js';
 import { renderPrenatal } from './prenatal.js';
 
+async function excluirPaciente(p, depois) {
+  if (await confirmBox(`Excluir ${p.nome} e TODO o histórico (consultas, pré-natal e documentos)? Esta ação não pode ser desfeita.`, 'Excluir', true)) { db.deletePatient(p.id); toast('Paciente excluído'); depois(); }
+}
 export function patientList(view) {
   const draw = q => {
     const list = db.searchPatients(q, 200);
     $('#pl-body', view).innerHTML = list.map(p => { const last = p.encounters.map(e => e.date).sort().at(-1);
-      return `<tr class="click" data-id="${p.id}"><td><b>${esc(p.nome)}</b> ${p.prenatal && !p.prenatal.encerrada ? '<span class="badge">gestante</span>' : ''}${p.alergias ? ' <span class="badge dan" title="Alergias">alergia</span>' : ''}</td><td>${esc(ageText(p.nascimento))}</td><td>${esc(p.telefone)}</td><td>${last ? fmtDate(last) : '—'}</td></tr>`; }).join('') || '<tr><td colspan="4" class="empty">Nenhum paciente. Clique em “Novo paciente”.</td></tr>';
+      return `<tr class="click" data-id="${p.id}"><td><b>${esc(p.nome)}</b> ${p.prenatal && !p.prenatal.encerrada ? '<span class="badge">gestante</span>' : ''}${p.alergias ? ' <span class="badge dan" title="Alergias">alergia</span>' : ''}</td><td>${esc(ageText(p.nascimento))}</td><td>${esc(p.telefone)}</td><td>${last ? fmtDate(last) : '—'}</td><td style="text-align:right"><button class="btn sm danger" data-del-p="${p.id}" title="Excluir paciente">${icon('trash', 15)} Excluir</button></td></tr>`; }).join('') || '<tr><td colspan="5" class="empty">Nenhum paciente. Clique em “Novo paciente”.</td></tr>';
   };
   view.innerHTML = `<div class="row" style="margin-bottom:12px"><h1 class="grow" style="margin:0">Pacientes</h1><button class="btn pri" id="pl-new">${icon('plus')} Novo paciente</button></div>
-  <div class="card"><input class="big-input" id="pl-q" placeholder="Buscar por nome, CPF ou telefone…" autocomplete="off"><table class="tbl"><thead><tr><th>Nome</th><th>Idade</th><th>Telefone</th><th>Último atendimento</th></tr></thead><tbody id="pl-body"></tbody></table></div>`;
+  <div class="card"><input class="big-input" id="pl-q" placeholder="Buscar por nome, CPF ou telefone…" autocomplete="off"><table class="tbl"><thead><tr><th>Nome</th><th>Idade</th><th>Telefone</th><th>Último atendimento</th><th></th></tr></thead><tbody id="pl-body"></tbody></table></div>`;
   draw(''); $('#pl-q', view).oninput = e => draw(e.target.value); $('#pl-new', view).onclick = () => newPatientModal();
-  $('#pl-body', view).onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) go('#/paciente/' + tr.dataset.id); };
+  $('#pl-body', view).onclick = e => { const dl = e.target.closest('[data-del-p]'); if (dl) { e.stopPropagation(); const pp = db.getPatient(dl.dataset.delP); if (pp) excluirPaciente(pp, () => draw($('#pl-q', view).value)); return; } const tr = e.target.closest('tr[data-id]'); if (tr) go('#/paciente/' + tr.dataset.id); };
   $('#pl-q', view).focus();
 }
 
@@ -27,10 +30,11 @@ export function patientView(view, [id], q) {
   const info = p.prenatal ? pnInfo(p.prenatal) : null;
   view.innerHTML = `<div class="pt-head"><div class="avatar">${esc(p.nome[0] || '?')}</div><div class="grow"><h1 style="margin:0">${esc(p.nome)}</h1><span class="muted">${esc(ageText(p.nascimento))}${p.nascimento ? ' · ' + fmtDate(p.nascimento) : ''} · ${p.sexo === 'F' ? 'Feminino' : p.sexo === 'M' ? 'Masculino' : 'Outro'}${p.telefone ? ' · ' + esc(p.telefone) : ''}</span>
     <div class="chips" style="margin:4px 0 0">${p.alergias ? `<span class="badge dan">⚠ Alergia: ${esc(p.alergias)}</span>` : ''}${gest ? `<span class="badge">Gestante · IG ${fmtIG(info.igHoje)}</span>` : ''}${gest && p.prenatal.risco === 'alto' ? '<span class="badge dan">Alto risco</span>' : ''}</div></div>
-    <div class="row"><button class="btn pri" id="a-cons">${icon('stetho')} Nova consulta</button><button class="btn" id="a-doc">${icon('file')} Documento</button>${isF && !p.prenatal ? `<button class="btn" id="a-pn">${icon('heart')} Iniciar pré-natal</button>` : ''}</div></div>
+    <div class="row"><button class="btn pri" id="a-cons">${icon('stetho')} Nova consulta</button><button class="btn" id="a-doc">${icon('file')} Documento</button><button class="btn danger" id="a-del" title="Excluir este paciente">${icon('trash', 16)} Excluir</button>${isF && !p.prenatal ? `<button class="btn" id="a-pn">${icon('heart')} Iniciar pré-natal</button>` : ''}</div></div>
   <div class="tabs">${[['resumo', 'Resumo e cadastro'], ['consultas', `Consultas (${p.encounters.length})`], ...(isF && p.prenatal ? [['prenatal', 'Pré-natal']] : []), ['documentos', `Documentos (${p.documents.length})`]].map(([k, t]) => `<a href="#/paciente/${p.id}?tab=${k}" class="${tab === k ? 'on' : ''}">${t}</a>`).join('')}</div><div id="tab"></div>`;
   $('#a-cons', view).onclick = () => (gest ? go(`#/consulta/${p.id}/novo?tipo=prenatal`) : templateMenu(p)); $('#a-doc', view).onclick = () => docMenu(p);
   $('#a-pn', view)?.addEventListener('click', async () => { const { newPrenatal } = await import('../actions.js'); p.prenatal = newPrenatal(); db.savePatient(p); go(`#/paciente/${p.id}?tab=prenatal`); });
+  $('#a-del', view).onclick = () => excluirPaciente(p, () => go('#/pacientes'));
   const t = $('#tab', view);
   if (tab === 'resumo') return resumo(t, p); if (tab === 'consultas') return consultas(t, p); if (tab === 'prenatal') return renderPrenatal(t, p); if (tab === 'documentos') return documentos(t, p);
 }
@@ -44,7 +48,8 @@ function resumo(t, p) {
   <div class="row"><span class="save-ind" id="sv">Salvo automaticamente</span><button class="btn danger right sm" id="del">Excluir paciente</button></div>`;
   const save = debounce(() => { db.savePatient(p); $('#sv', t).textContent = 'Salvo ✔'; }, 500);
   bindForm(t, p, () => { $('#sv', t).textContent = 'Salvando…'; save(); });
-  $('#del', t).onclick = async () => { if (await confirmBox(`Excluir ${p.nome} e TODO o histórico? Esta ação não pode ser desfeita.`, 'Excluir', true)) { save.cancel(); db.deletePatient(p.id); toast('Paciente excluído'); go('#/pacientes'); } };
+  const apagar = () => excluirPaciente(p, () => { save.cancel(); go('#/pacientes'); });
+  $('#del', t).onclick = apagar;
   return () => save.flush();
 }
 

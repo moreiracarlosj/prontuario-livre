@@ -37,7 +37,7 @@ function migrate(c) { const d = defaultConfig(); for (const k of Object.keys(d))
 
 export const needsSetup = () => !state.config.profile.nome;
 export function saveConfig() { state.config.updatedAt = nowISO(); kvSet('config', state.config); emit({ type: 'config' }); }
-export function savePatient(p) { p.updatedAt = nowISO(); state.patients.set(p.id, p); kvSet('p:' + p.id, p); emit({ type: 'patient', id: p.id }); }
+export function savePatient(p) { if (!p.deleted && state.patients.get(p.id)?.deleted) return; /* paciente excluído: ignora gravações atrasadas de telas abertas */ p.updatedAt = nowISO(); state.patients.set(p.id, p); kvSet('p:' + p.id, p); emit({ type: 'patient', id: p.id }); }
 export function saveMeta() { kvSet('meta', state.meta); }
 // gravação vinda do Drive: não altera updatedAt e não dispara nova sincronização
 export function putRemotePatient(p) { state.patients.set(p.id, p); kvSet('p:' + p.id, p); emit({ type: 'remote' }); }
