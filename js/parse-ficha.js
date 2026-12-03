@@ -4,7 +4,7 @@ const MESES = null;
 const LABELS = [
   ['nome', /^NOME\s*:\s*(.*)$/i], ['sus', /^CART[ÃA]O\s*(?:DO\s*)?SUS\s*:\s*(.*)$/i], ['idade', /^IDADE\s*:\s*(.*)$/i], ['proc', /^PROCED[ÊE]NCIA\s*:\s*(.*)$/i], ['resid', /^RESID[ÊE]NCIA\s*:\s*(.*)$/i],
   ['parceria', /^PARCERIA\s*:\s*(.*)$/i], ['motivo', /^MOTIVO DO ENCAMINHAMENTO\s*:\s*(.*)$/i], ['emuso', /^EM USO DE\s*:?\s*(.*)$/i],
-  ['gpa', /^(G\s*\d+(?:\s*P\s*\d+)?(?:\s*A\s*\d+)?)\b\W*(.*)$/i], ['gs', /^GS\s*\/?\s*RH\s*:\s*(.*)$/i], ['toxo', /^TOXOPLASMOSE\s*:\s*(.*)$/i], ['plan', /^GESTA[ÇC][ÃA]O PLANEJADA\s*:\s*(.*)$/i],
+  ['gpa', /^(G\s*\d+(?:\s*P[NCF]?\s*\d+)*(?:\s*C\s*\d+)?(?:\s*A\s*\d+)?)\b\W*(.*)$/i], ['gs', /^GS\s*\/?\s*RH\s*:\s*(.*)$/i], ['toxo', /^TOXOPLASMOSE\s*:\s*(.*)$/i], ['plan', /^GESTA[ÇC][ÃA]O PLANEJADA\s*:\s*(.*)$/i],
   ['vacinas', /^VACINAS\s*:\s*(.*)$/i], ['hepb', /^HEP\s*B\s*:\s*(.*)$/i], ['dtpa', /^DTPA\s*:\s*(.*)$/i], ['influenza', /^INFLUENZA\s*:\s*(.*)$/i], ['covid', /^COVID(?:-?19)?\s*:\s*(.*)$/i], ['vsr', /^VSR\s*:\s*(.*)$/i],
   ['exames', /^EXAMES\s*:\s*(.*)$/i], ['hpp', /^HPP\s*:\s*(.*)$/i], ['queixas', /^QUEIXAS?\s*:\s*(.*)$/i], ['ef', /^EF\s*:\s*(.*)$/i],
   ['peso', /^P\s*:\s*(.*)$/i], ['pa', /^PA\s*:\s*(.*)$/i], ['abdome', /^(ABDOME\b.*)$/i], ['tv', /^TV\s*:\s*(.*)$/i], ['edema', /^((?:SEM\s+)?EDEMA\b.*)$/i],
@@ -44,7 +44,10 @@ const joined = (f, k, sep = '\n') => (f[k] || []).map(clean).filter(Boolean).joi
 
 function parseGpa(line) {
   if (!line) return {};
-  const g = line.match(/G\s*(\d+)(?:\s*P\s*(\d+))?(?:\s*A\s*(\d+))?/i); const out = { g: g?.[1] || '', p: g?.[2] ?? (g?.[1] === '1' ? '0' : ''), a: g?.[3] ?? (g?.[1] === '1' ? '0' : '') };
+  const gm = line.match(/G\s*(\d+)((?:\s*P[NCF]?\s*\d+)*)(\s*C\s*\d+)?(\s*A\s*\d+)?/i); const g1 = gm?.[1] === '1';
+  let pt = 0, ces = 0, temP = false; for (const m of (gm?.[2] || '').matchAll(/P([NCF]?)\s*(\d+)/gi)) { temP = true; pt += +m[2]; if (/C/i.test(m[1])) ces += +m[2]; }
+  if (gm?.[3]) ces += +gm[3].replace(/\D/g, '');
+  const out = { g: gm?.[1] || '', p: temP ? String(pt) : (g1 ? '0' : ''), a: gm?.[4] ? gm[4].replace(/\D/g, '') : (g1 ? '0' : ''), cesareas: ces ? String(ces) : '' };
   const us = line.match(/US\s*(\d{1,2}\s*[\/.]\s*\d{1,2}(?:\s*[\/.]\s*\d{2,4})?)?\s*COM\s*(\d+)\s*\+\s*(\d+)/i); if (us) { out.usData = us[1] || ''; out.usSem = us[2]; out.usDias = us[3]; }
   const dum = line.match(/DUM\s*(\d{1,2}\s*[\/.]\s*\d{1,2}(?:\s*[\/.]\s*\d{2,4})?)/i); if (dum) out.dum = dum[1];
   const igRe = /IG\s*:\s*(\d+)\s*S\s*\+?\s*(\d+)?\s*D?\s*(?:\(\s*(US|USG|DUM))?/gi; const igs = [];
@@ -75,7 +78,7 @@ function consultFields(f) {
   };
 }
 
-export function parseFicha(text, { fileName = '', modifiedYear = null } = {}) {
+export function parseFicha(text, { fileName = '', modifiedYear = null, modified = null } = {}) {
   const raw = String(text || '').replace(/\r/g, '');
   const lines = raw.split('\n'); const warnings = [];
   const markers = []; lines.forEach((l, i) => { const m = clean(l).match(/^(\d+)\s*[ªaº°]?\s*CONSULTA\b\s*(.*)$/i); if (m) markers.push({ i, n: +m[1], rest: m[2] }); });
@@ -103,7 +106,11 @@ export function parseFicha(text, { fileName = '', modifiedYear = null } = {}) {
   if (ud) { const ref = lastDate || toDate(iso(refYear, 12, 31)); const cand = [ref.getFullYear(), ref.getFullYear() - 1].map(y => toDate(iso(ud.y || y, ud.m, ud.d))).filter(x => (ref - x) / 864e5 >= 0 && (ref - x) / 864e5 <= 300); usIso = cand.length ? fromDate(cand[0]) : ''; }
   const dumDate = dumIso ? toDate(dumIso) : null, usBase = usIso && usRaw.usSem != null ? new Date(toDate(usIso).getTime() - (+usRaw.usSem * 7 + +usRaw.usDias) * 864e5) : null;
   let dumFromIG = false, dumD = dumDate;
-  if (!dumD && !usBase) { const k = cons.findIndex((c, i) => dated[i] && (c.gpa.igDum ?? c.gpa.igSecond ?? c.gpa.igFirst) != null); if (k >= 0) { const ig = cons[k].gpa.igDum ?? cons[k].gpa.igSecond ?? cons[k].gpa.igFirst; dumD = new Date(dated[k].getTime() - ig * 864e5); dumFromIG = true; warnings.push('DUM não informada: calculada a partir da IG registrada na ' + cons[k].n + 'ª consulta (confira)'); } }
+  if (!dumD && !usBase) {
+    const igOf = c => c.gpa.igDum ?? c.gpa.igSecond ?? c.gpa.igFirst; let k = cons.findIndex((c, i) => dated[i] && igOf(c) != null), anchor = k >= 0 ? dated[k] : null, viaMod = false;
+    if (k < 0 && modified) { for (let i = cons.length - 1; i >= 0; i--) if (!dated[i] && igOf(cons[i]) != null) { k = i; break; } if (k >= 0) { const m = new Date(modified); anchor = toDate(iso(m.getFullYear(), m.getMonth() + 1, m.getDate())); viaMod = true; } }
+    if (k >= 0) { dumD = new Date(anchor.getTime() - igOf(cons[k]) * 864e5); dumFromIG = true; warnings.push(viaMod ? `DUM/USG sem data na ficha: calculada pela IG da ${cons[k].n}ª consulta, usando a data de modificação do arquivo como data dessa consulta (confira)` : 'DUM não informada: calculada a partir da IG registrada na ' + cons[k].n + 'ª consulta (confira)'); }
+  }
   const base = dumD || usBase;
   const consultas = cons.map((c, i) => {
     let dt = dated[i], est = false;
@@ -122,7 +129,7 @@ export function parseFicha(text, { fileName = '', modifiedYear = null } = {}) {
     ok: !!nome && consultas.length > 0, fileName, warnings, raw,
     title, risco: /ALTO\s+RISCO/i.test(title) ? 'alto' : 'habitual',
     paciente: { nome: nome.replace(/\s+/g, ' ').trim(), sus: first(head, 'sus').replace(/\D/g, ''), idade: num(first(head, 'idade')), proc: first(head, 'proc'), resid: first(head, 'resid'), parceria: first(head, 'parceria'), motivo: joined(head, 'motivo', ' '), emuso: joined(head, 'emuso', '; ') },
-    gestacao: { g: gp.g || '', p: gp.p || '', a: gp.a || '', dum: dumIso || (dumFromIG ? fromDate(dumD) : ''), usData: usIso, usSem: usRaw.usSem ?? '', usDias: usRaw.usDias ?? '', usarUsg: !!(usBase && (igA || !dumDate)), planejada: consultas.map(c => c.planejada).find(Boolean) || '' },
+    gestacao: { g: gp.g || '', p: gp.p || '', a: gp.a || '', cesareas: cons.map(c => c.gpa.cesareas).find(Boolean) || '', dum: dumIso || (dumFromIG ? fromDate(dumD) : ''), usData: usIso, usSem: usRaw.usSem ?? '', usDias: usRaw.usDias ?? '', usarUsg: !!(usBase && (igA || !dumDate)), planejada: consultas.map(c => c.planejada).find(Boolean) || '' },
     consultas,
   };
 }

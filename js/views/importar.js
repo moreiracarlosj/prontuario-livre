@@ -33,7 +33,7 @@ export function importarView(view) {
   $('#go-paste', view).onclick = () => { const t = $('#paste', view).value.trim(); if (!t) return; items = [{ f: parseText(t, 'texto colado'), on: true }]; draw(); };
   async function handle(files) {
     if (!files.length) return; toast('Lendo arquivos…');
-    try { const docs = await readFiles(files); items = docs.map(d => ({ f: parseText(d.text, d.name, d.year), on: true })); if (!items.length) toast('Nenhum arquivo .docx/.txt encontrado', 'err'); draw(); } catch (e) { toast(e.message, 'err'); }
+    try { const docs = await readFiles(files); items = docs.map(d => ({ f: parseText(d.text, d.name, d.year, d.modified), on: true })); if (!items.length) toast('Nenhum arquivo .docx/.txt encontrado', 'err'); draw(); } catch (e) { toast(e.message, 'err'); }
   }
   function draw() {
     const ok = items.filter(i => i.f.ok).length;

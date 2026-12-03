@@ -20,17 +20,18 @@ const htmlText = h => { const d = new DOMParser().parseFromString(h.replace(/<\/
 // -> [{name, text, year}]
 export async function readFiles(fileList) {
   const out = [];
-  const handle = async (name, getBuf, getText, year) => {
+  const handle = async (name, getBuf, getText, mod) => {
+    const year = new Date(mod).getFullYear();
     const low = name.toLowerCase();
     if (low.endsWith('.zip')) { const zip = await (await jszip()).loadAsync(await getBuf()); for (const [n, f] of Object.entries(zip.files)) { if (f.dir || n.startsWith('__MACOSX')) continue; await handle(n.split('/').pop(), () => f.async('arraybuffer'), () => f.async('string'), year); } }
     else if (low.endsWith('.docx')) out.push({ name, text: await docxText(await getBuf()), year });
-    else if (low.endsWith('.html') || low.endsWith('.htm')) out.push({ name, text: htmlText(await getText()), year });
-    else if (low.endsWith('.txt') || low.endsWith('.md')) out.push({ name, text: await getText(), year });
+    else if (low.endsWith('.html') || low.endsWith('.htm')) out.push({ name, text: htmlText(await getText()), year, modified: mod });
+    else if (low.endsWith('.txt') || low.endsWith('.md')) out.push({ name, text: await getText(), year, modified: mod });
   };
-  for (const f of fileList) await handle(f.name, () => f.arrayBuffer(), () => f.text(), new Date(f.lastModified || Date.now()).getFullYear());
+  for (const f of fileList) await handle(f.name, () => f.arrayBuffer(), () => f.text(), f.lastModified || Date.now());
   return out;
 }
-export const parseText = (text, name = '', year = null) => interpretar(parseFicha(text, { fileName: name, modifiedYear: year }));
+export const parseText = (text, name = '', year = null, modified = null) => interpretar(parseFicha(text, { fileName: name, modifiedYear: year, modified }));
 
 const small = new Set(['de', 'da', 'do', 'dos', 'das', 'e']);
 const titleCase = s => s.toLowerCase().split(' ').map((w, i) => (i && small.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
@@ -45,7 +46,7 @@ export function commitFicha(f, { merge = true } = {}) {
   } else { if (!p.cns && x.sus) p.cns = x.sus; if (!p.medsEmUso && x.emuso) p.medsEmUso = x.emuso; }
   const g = f.gestacao; const pn = (p.prenatal ||= newPrenatal());
   const setIf = (k, v) => { if (v !== '' && v != null && !pn[k]) pn[k] = v; };
-  setIf('g', g.g); setIf('p', g.p); setIf('a', g.a); setIf('dum', g.dum); setIf('usgData', g.usData); setIf('usgSem', g.usSem); setIf('usgDias', g.usDias); setIf('planejada', g.planejada); if (g.usarUsg) pn.usarUsg = true;
+  setIf('g', g.g); setIf('p', g.p); setIf('a', g.a); setIf('cesareas', g.cesareas); setIf('dum', g.dum); setIf('usgData', g.usData); setIf('usgSem', g.usSem); setIf('usgDias', g.usDias); setIf('planejada', g.planejada); if (g.usarUsg) pn.usarUsg = true;
   setIf('procedencia', x.proc); setIf('residencia', x.resid); setIf('parceria', x.parceria); setIf('motivoEnc', x.motivo); setIf('emUso', x.emuso);
   if (f.risco === 'alto') pn.risco = 'alto';
   const tip = [...f.consultas].reverse().map(c => c.tipagem).find(Boolean); if (tip && !pn.tipagem) pn.tipagem = tip;
