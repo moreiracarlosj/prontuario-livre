@@ -40,15 +40,25 @@ export function renderPrenatal(t, p) {
     $('#pn-visits', t).innerHTML = vs.length ? `<div style="overflow:auto"><table class="tbl"><thead><tr><th>Data</th><th>IG</th><th>Peso</th><th>PA</th><th>AU</th><th>BCF</th><th>MF</th><th>Edema</th><th>Conduta</th><th></th></tr></thead><tbody>${[...vs].reverse().map(e => { const n = e.pn || {}, v = e.vitals || {}, ig = i.igAt(e.date.slice(0, 10)); const al = pnAlerts(e, ig).length;
       return `<tr class="click" data-id="${e.id}"><td>${fmtDate(e.date)}</td><td>${fmtIG(ig)}</td><td>${esc(v.peso || '')}</td><td>${esc(v.pa || '')}</td><td>${esc(n.au || '')}</td><td>${esc(n.bcf || '')}</td><td>${esc(n.mf || '')}</td><td>${esc(n.edema || '')}</td><td>${esc((e.conduta || '').slice(0, 60))}</td><td>${al ? '<span class="badge warn">alerta</span>' : ''}${e.status !== 'finalizada' ? ' <span class="badge gray">rascunho</span>' : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">Nenhuma consulta de pré-natal registrada. Clique em “Nova consulta pré-natal”.</div>';
   };
+  const weightCard = (pre, wt, pts, bandW, rec) => {
+    if (pre != null) {
+      const ys = wt.map(a => a.y), hi = Math.max(20, Math.ceil(Math.max(...ys, rec?.max ?? 0) + 2)), lo = Math.min(-2, Math.floor(Math.min(...ys, 0) - 1));
+      return `<h3>Ganho de peso</h3>${wt.length ? lineChart({ points: wt, band: bandW, xd: [0, 42], yd: [lo, hi], xl: 'IG (semanas)', yl: 'Ganho (kg)' }) : '<p class="muted">Nenhuma consulta com peso registrado.</p>'}<p class="hint">Faixa orientativa (IOM) distribuída ao longo da gestação${rec ? `: ${rec.min}–${rec.max} kg no total para IMC ${rec.cls.toLowerCase()}` : ' (informe a altura para ver a faixa)'}.</p>`;
+    }
+    if (!pts.length) return '<h3>Ganho de peso</h3><p class="muted">Nenhuma consulta com peso registrado. Informe também o peso pré-gestacional para ver o ganho e a faixa recomendada.</p>';
+    const ys = pts.map(a => a.y);
+    return `<h3>Peso materno</h3>${lineChart({ points: pts, xd: [0, 42], yd: [Math.floor(Math.min(...ys) - 5), Math.ceil(Math.max(...ys) + 5)], xl: 'IG (semanas)', yl: 'Peso (kg)' })}<p class="hint">Mostrando o peso medido em cada consulta. Informe o <b>peso pré-gestacional</b> e a <b>altura</b> (acima, em “Dados da gestação”) para ver o ganho de peso e a faixa IOM.</p>`;
+  };
   const charts = () => {
     const i = pnInfo(pn), vs = pnVisits(p); if (!i.base) { $('#pn-charts', t).innerHTML = ''; return; }
     const au = vs.map(e => ({ x: i.igAt(e.date.slice(0, 10)) / 7, y: num(e.pn?.au) })).filter(a => a.y != null);
     const bmi = imc(pn.pesoPre, pn.altura), rec = ganhoRec(bmi), pre = num(pn.pesoPre);
-    const wt = pre != null ? vs.map(e => ({ x: i.igAt(e.date.slice(0, 10)) / 7, y: num(e.vitals?.peso) })).filter(a => a.y != null).map(a => ({ x: a.x, y: +(a.y - pre).toFixed(1) })) : [];
+    const pts = vs.map(e => ({ x: i.igAt(e.date.slice(0, 10)) / 7, y: num(e.vitals?.peso) })).filter(a => a.y != null && a.x >= 0 && a.x <= 44).sort((a, b) => a.x - b.x);
+    const wt = pre != null ? pts.map(a => ({ x: a.x, y: +(a.y - pre).toFixed(1) })) : [];
     const f = w => (w <= 13 ? 0.12 * (w / 13) : 0.12 + 0.88 * ((w - 13) / 27));
     const bandW = rec ? [0, 13, 20, 27, 34, 40].map(x => ({ x, lo: +(rec.min * f(x)).toFixed(2), hi: +(rec.max * f(x)).toFixed(2) })) : null;
     $('#pn-charts', t).innerHTML = `<div class="card"><h3>Altura uterina × IG</h3>${lineChart({ points: au, ref: [{ x: 16, y: 16 }, { x: 40, y: 40 }], band: [20, 34].map(x => ({ x, lo: x - 2, hi: x + 2 })), xd: [12, 42], yd: [10, 44], xl: 'IG (semanas)', yl: 'AU (cm)' })}<p class="hint">Faixa sombreada: IG ± 2 cm (regra prática entre 20 e 34 semanas).</p></div>
-    <div class="card"><h3>Ganho de peso</h3>${pre != null ? lineChart({ points: wt, band: bandW, xd: [0, 42], yd: [-2, 20], xl: 'IG (semanas)', yl: 'Ganho (kg)' }) : '<p class="muted">Informe peso pré-gestacional para ver o gráfico.</p>'}<p class="hint">Faixa orientativa (IOM) distribuída ao longo da gestação${rec ? `: ${rec.min}–${rec.max} kg no total para IMC ${rec.cls.toLowerCase()}` : ''}.</p></div>`;
+    <div class="card">${weightCard(pre, wt, pts, bandW, rec)}</div>`;
   };
 
   // Formulário
