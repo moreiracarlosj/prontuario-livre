@@ -1,6 +1,1 @@
-// Configuração pública do app. Edite apenas esta linha antes de publicar.
-// googleClientId: ID do cliente OAuth (tipo "Aplicativo da Web") criado no Google Cloud Console.
-// Veja o passo a passo no README.md. Cada médico também pode colar o próprio ID em Configurações.
-window.APP_CONFIG = {
-  googleClientId: '',
-};
+window.APP_CONFIG = { googleClientId: '266732512810-1f8mofjuj0rco6gb607467giu1omrju6.apps.googleusercontent.com' };
