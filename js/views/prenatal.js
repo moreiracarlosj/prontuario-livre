@@ -50,8 +50,8 @@ export function renderPrenatal(t, p) {
     return `<h3>Peso materno</h3>${lineChart({ points: pts, xd: [0, 42], yd: [Math.floor(Math.min(...ys) - 5), Math.ceil(Math.max(...ys) + 5)], xl: 'IG (semanas)', yl: 'Peso (kg)' })}<p class="hint">Mostrando o peso medido em cada consulta. Informe o <b>peso pré-gestacional</b> e a <b>altura</b> (acima, em “Dados da gestação”) para ver o ganho de peso e a faixa IOM.</p>`;
   };
   const charts = () => {
-    const i = pnInfo(pn), vs = pnVisits(p); if (!i.base) { $('#pn-charts', t).innerHTML = ''; return; }
-    const au = vs.map(e => ({ x: i.igAt(e.date.slice(0, 10)) / 7, y: num(e.pn?.au) })).filter(a => a.y != null);
+    const i = pnInfo(pn), vs = pnVisits(p); if (!i.base) { $('#pn-charts', t).innerHTML = '<div class="card" style="grid-column:1/-1"><p class="muted" style="margin:0">Informe a <b>DUM</b> (ou os dados da USG de datação) em “Dados da gestação” para ver os gráficos de altura uterina e de peso.</p></div>'; return; }
+    const au = vs.map(e => ({ x: i.igAt(e.date.slice(0, 10)) / 7, y: num(e.pn?.au) })).filter(a => a.y != null && a.x >= 8 && a.x <= 44).sort((a, b) => a.x - b.x);
     const bmi = imc(pn.pesoPre, pn.altura), rec = ganhoRec(bmi), pre = num(pn.pesoPre);
     const pts = vs.map(e => ({ x: i.igAt(e.date.slice(0, 10)) / 7, y: num(e.vitals?.peso) })).filter(a => a.y != null && a.x >= 0 && a.x <= 44).sort((a, b) => a.x - b.x);
     const wt = pre != null ? pts.map(a => ({ x: a.x, y: +(a.y - pre).toFixed(1) })) : [];

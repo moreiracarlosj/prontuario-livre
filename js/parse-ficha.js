@@ -4,7 +4,7 @@ const MESES = null;
 const LABELS = [
   ['nome', /^NOME\s*:\s*(.*)$/i], ['sus', /^CART[ÃA]O\s*(?:DO\s*)?SUS\s*:\s*(.*)$/i], ['idade', /^IDADE\s*:\s*(.*)$/i], ['proc', /^PROCED[ÊE]NCIA\s*:\s*(.*)$/i], ['resid', /^RESID[ÊE]NCIA\s*:\s*(.*)$/i],
   ['parceria', /^PARCERIA\s*:\s*(.*)$/i], ['motivo', /^MOTIVO DO ENCAMINHAMENTO\s*:\s*(.*)$/i], ['emuso', /^EM USO DE\s*:?\s*(.*)$/i],
-  ['gpa', /^(G\s*\d+(?:\s*P[NCF]?\s*\d+)*(?:\s*C\s*\d+)?(?:\s*A\s*\d+)?)\b\W*(.*)$/i], ['gs', /^GS\s*\/?\s*RH\s*:\s*(.*)$/i], ['toxo', /^TOXOPLASMOSE\s*:\s*(.*)$/i], ['plan', /^GESTA[ÇC][ÃA]O PLANEJADA\s*:\s*(.*)$/i],
+  ['gpa', /^(G\s*\d+(?:\s*P[NCF]?\s*\d+)*(?:\s*C\s*\d+)?(?:\s*A\s*\d+)?|G[A-Z\s]{0,6}(?=\s*\.\s*IG\b))\b\W*(.*)$/i], ['gs', /^GS\s*\/?\s*RH\s*:\s*(.*)$/i], ['toxo', /^TOXOPLASMOSE\s*:\s*(.*)$/i], ['plan', /^GESTA[ÇC][ÃA]O PLANEJADA\s*:\s*(.*)$/i],
   ['vacinas', /^VACINAS\s*:\s*(.*)$/i], ['hepb', /^HEP\s*B\s*:\s*(.*)$/i], ['dtpa', /^DTPA\s*:\s*(.*)$/i], ['influenza', /^INFLUENZA\s*:\s*(.*)$/i], ['covid', /^COVID(?:-?19)?\s*:\s*(.*)$/i], ['vsr', /^VSR\s*:\s*(.*)$/i],
   ['exames', /^EXAMES\s*:\s*(.*)$/i], ['hpp', /^HPP\s*:\s*(.*)$/i], ['queixas', /^QUEIXAS?\s*:\s*(.*)$/i], ['ef', /^EF\s*:\s*(.*)$/i],
   ['peso', /^P\s*:\s*(.*)$/i], ['pa', /^PA\s*:\s*(.*)$/i], ['abdome', /^(ABDOME\b.*)$/i], ['tv', /^TV\s*:\s*(.*)$/i], ['edema', /^((?:SEM\s+)?EDEMA\b.*)$/i],
@@ -44,7 +44,7 @@ const joined = (f, k, sep = '\n') => (f[k] || []).map(clean).filter(Boolean).joi
 
 function parseGpa(line) {
   if (!line) return {};
-  const gm = line.match(/G\s*(\d+)((?:\s*P[NCF]?\s*\d+)*)(\s*C\s*\d+)?(\s*A\s*\d+)?/i); const g1 = gm?.[1] === '1';
+  const gm = line.match(/G\s*(\d*)((?:\s*P[NCF]?\s*\d+)*)(\s*C\s*\d+)?(\s*A\s*\d+)?/i); const g1 = gm?.[1] === '1';
   let pt = 0, ces = 0, temP = false; for (const m of (gm?.[2] || '').matchAll(/P([NCF]?)\s*(\d+)/gi)) { temP = true; pt += +m[2]; if (/C/i.test(m[1])) ces += +m[2]; }
   if (gm?.[3]) ces += +gm[3].replace(/\D/g, '');
   const out = { g: gm?.[1] || '', p: temP ? String(pt) : (g1 ? '0' : ''), a: gm?.[4] ? gm[4].replace(/\D/g, '') : (g1 ? '0' : ''), cesareas: ces ? String(ces) : '' };
