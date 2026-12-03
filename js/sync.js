@@ -20,7 +20,7 @@ function loadGIS() {
   return new Promise((res, rej) => {
     if (window.google?.accounts?.oauth2) return res();
     const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = res;
-    s.onerror = () => rej(new Error('Não foi possível carregar o login do Google. Verifique sua internet.')); document.head.append(s);
+    s.onerror = () => rej(new Error('Não foi possível carregar o login do Google. Verifique sua internet ou se algum bloqueador de anúncios está impedindo.')); document.head.append(s);
   });
 }
 function getToken(interactive) {
@@ -29,16 +29,37 @@ function getToken(interactive) {
   return loadGIS().then(() => new Promise((res, rej) => {
     const c = google.accounts.oauth2.initTokenClient({
       client_id: cid, scope: SCOPE, prompt: interactive ? '' : 'none',
-      callback: r => { if (r.error) return rej(new Error(r.error_description || r.error)); token = r.access_token; tokenExp = Date.now() + (r.expires_in || 3600) * 1000; localStorage.setItem('pl_drive', '1'); res(token); },
-      error_callback: e => rej(new Error(e.message || e.type || 'login cancelado')),
+      callback: r => { if (r.error) return rej(new Error(friendlyError(r))); token = r.access_token; tokenExp = Date.now() + (r.expires_in || 3600) * 1000; localStorage.setItem('pl_drive', '1'); res(token); },
+      error_callback: e => rej(new Error(friendlyError(e))),
     });
     c.requestAccessToken();
   }));
 }
+// Traduz erros técnicos do Google/rede em mensagens claras em português
+export function friendlyError(e, status, body = '') {
+  const raw = String(body || (e && (e.error_description || e.message || e.type || e.error)) || e || '');
+  const t = raw.toLowerCase();
+  if (t.includes('storagequotaexceeded') || t.includes('storage quota')) return 'Seu Google Drive está cheio. Libere espaço em drive.google.com/settings/storage (esvazie a lixeira do Drive e do Gmail) e sincronize de novo. Seus dados continuam salvos neste navegador.';
+  if (t.includes('ratelimit') || t.includes('quota exceeded') || status === 429) return 'O Google limitou temporariamente as requisições. Aguarde alguns minutos; a sincronização tenta de novo sozinha.';
+  if (t.includes('accessnotconfigured') || t.includes('has not been used') || t.includes('api has not been enabled')) return 'A API do Google Drive não está ativada no projeto do Google Cloud. Ative “Google Drive API” e tente de novo.';
+  if (t.includes('insufficientpermissions') || t.includes('insufficient permission') || t.includes('insufficient authentication scopes')) return 'Faltou permissão para acessar o Drive. Desconecte e conecte de novo, marcando a permissão de acesso aos arquivos do app.';
+  if (t.includes('access_denied')) return 'Você não autorizou o acesso ao Google Drive. Clique em Conectar e aceite a permissão para ativar o backup.';
+  if (t.includes('popup_closed') || t.includes('popup closed') || t.includes('cancel')) return 'A janela de login do Google foi fechada antes de terminar. Tente conectar novamente.';
+  if (t.includes('popup_failed') || t.includes('popup')) return 'O navegador bloqueou a janela de login do Google. Permita pop-ups para este site e tente de novo.';
+  if (t.includes('origin') || t.includes('redirect_uri') || t.includes('invalid_client') || t.includes('unauthorized_client')) return 'O login do Google não está liberado para este endereço. Confira a “origem JavaScript autorizada” e o Client ID no Google Cloud.';
+  if (t.includes('invalid_grant') || t.includes('login_required') || t.includes('interaction_required') || t.includes('consent_required') || status === 401) return 'Sua sessão do Google expirou. Clique em “Reconectar ao Drive”.';
+  if (status === 404) return 'Um arquivo do Drive não foi encontrado (talvez apagado). Sincronize de novo.';
+  if (status === 403) return 'O Google recusou o acesso ao Drive. Reconecte sua conta; se continuar, verifique permissões e espaço disponível.';
+  if (status >= 500) return 'O Google Drive está instável no momento. Tente de novo em alguns minutos.';
+  if (t.includes('failed to fetch') || t.includes('networkerror') || t.includes('load failed') || t.includes('internet') || (typeof navigator !== 'undefined' && navigator.onLine === false)) return 'Sem conexão com a internet. Seus dados estão salvos neste navegador e serão enviados ao Drive quando a conexão voltar.';
+  return 'Não foi possível sincronizar com o Google Drive. Tente novamente; se persistir, desconecte e conecte a conta.';
+}
 async function g(url, opts = {}) {
-  const r = await fetch(url, { ...opts, headers: { Authorization: 'Bearer ' + token, ...(opts.headers || {}) } });
-  if (r.status === 401) { token = null; throw Object.assign(new Error('Sessão do Google expirada'), { auth: true }); }
-  if (!r.ok) throw new Error(`Drive ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  let r;
+  try { r = await fetch(url, { ...opts, headers: { Authorization: 'Bearer ' + token, ...(opts.headers || {}) } }); }
+  catch (e) { throw Object.assign(new Error(friendlyError(e)), { net: true }); }
+  if (r.status === 401) { token = null; throw Object.assign(new Error(friendlyError(null, 401)), { auth: true }); }
+  if (!r.ok) { const b = await r.text(); console.warn('Drive', r.status, b.slice(0, 300)); throw Object.assign(new Error(friendlyError(null, r.status, b)), { status: r.status }); }
   return r;
 }
 async function ensureFolder() {
