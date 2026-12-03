@@ -4,7 +4,7 @@ const MESES = null;
 const LABELS = [
   ['nome', /^NOME\s*:\s*(.*)$/i], ['sus', /^CART[ÃA]O\s*(?:DO\s*)?SUS\s*:\s*(.*)$/i], ['idade', /^IDADE\s*:\s*(.*)$/i], ['proc', /^PROCED[ÊE]NCIA\s*:\s*(.*)$/i], ['resid', /^RESID[ÊE]NCIA\s*:\s*(.*)$/i],
   ['parceria', /^PARCERIA\s*:\s*(.*)$/i], ['motivo', /^MOTIVO DO ENCAMINHAMENTO\s*:\s*(.*)$/i], ['emuso', /^EM USO DE\s*:?\s*(.*)$/i],
-  ['gpa', /^(G\s*\d+\s*P\s*\d+(?:\s*A\s*\d+)?)\b\W*(.*)$/i], ['gs', /^GS\s*\/?\s*RH\s*:\s*(.*)$/i], ['toxo', /^TOXOPLASMOSE\s*:\s*(.*)$/i], ['plan', /^GESTA[ÇC][ÃA]O PLANEJADA\s*:\s*(.*)$/i],
+  ['gpa', /^(G\s*\d+(?:\s*P\s*\d+)?(?:\s*A\s*\d+)?)\b\W*(.*)$/i], ['gs', /^GS\s*\/?\s*RH\s*:\s*(.*)$/i], ['toxo', /^TOXOPLASMOSE\s*:\s*(.*)$/i], ['plan', /^GESTA[ÇC][ÃA]O PLANEJADA\s*:\s*(.*)$/i],
   ['vacinas', /^VACINAS\s*:\s*(.*)$/i], ['hepb', /^HEP\s*B\s*:\s*(.*)$/i], ['dtpa', /^DTPA\s*:\s*(.*)$/i], ['influenza', /^INFLUENZA\s*:\s*(.*)$/i], ['covid', /^COVID(?:-?19)?\s*:\s*(.*)$/i], ['vsr', /^VSR\s*:\s*(.*)$/i],
   ['exames', /^EXAMES\s*:\s*(.*)$/i], ['hpp', /^HPP\s*:\s*(.*)$/i], ['queixas', /^QUEIXAS?\s*:\s*(.*)$/i], ['ef', /^EF\s*:\s*(.*)$/i],
   ['peso', /^P\s*:\s*(.*)$/i], ['pa', /^PA\s*:\s*(.*)$/i], ['abdome', /^(ABDOME\b.*)$/i], ['tv', /^TV\s*:\s*(.*)$/i], ['edema', /^((?:SEM\s+)?EDEMA\b.*)$/i],
@@ -44,11 +44,16 @@ const joined = (f, k, sep = '\n') => (f[k] || []).map(clean).filter(Boolean).joi
 
 function parseGpa(line) {
   if (!line) return {};
-  const g = line.match(/G\s*(\d+)\s*P\s*(\d+)(?:\s*A\s*(\d+))?/i); const out = { g: g?.[1] || '', p: g?.[2] || '', a: g?.[3] || '' };
+  const g = line.match(/G\s*(\d+)(?:\s*P\s*(\d+))?(?:\s*A\s*(\d+))?/i); const out = { g: g?.[1] || '', p: g?.[2] ?? (g?.[1] === '1' ? '0' : ''), a: g?.[3] ?? (g?.[1] === '1' ? '0' : '') };
   const us = line.match(/US\s*(\d{1,2}\s*[\/.]\s*\d{1,2}(?:\s*[\/.]\s*\d{2,4})?)?\s*COM\s*(\d+)\s*\+\s*(\d+)/i); if (us) { out.usData = us[1] || ''; out.usSem = us[2]; out.usDias = us[3]; }
   const dum = line.match(/DUM\s*(\d{1,2}\s*[\/.]\s*\d{1,2}(?:\s*[\/.]\s*\d{2,4})?)/i); if (dum) out.dum = dum[1];
-  const igs = [...line.matchAll(/IG\s*:\s*(\d+)\s*S\s*\+?\s*(\d+)?\s*D?/gi)].map(m => (+m[1]) * 7 + (+(m[2] || 0)));
-  if (igs.length) { out.igFirst = igs[0]; out.igSecond = igs[1] ?? null; }
+  const igRe = /IG\s*:\s*(\d+)\s*S\s*\+?\s*(\d+)?\s*D?\s*(?:\(\s*(US|USG|DUM))?/gi; const igs = [];
+  for (const m of line.matchAll(igRe)) igs.push({ d: (+m[1]) * 7 + (+(m[2] || 0)), tag: (m[3] || '').toUpperCase() });
+  if (igs.length) {
+    out.igFirst = igs[0].d; out.igSecond = igs[1]?.d ?? null;
+    for (const x of igs) { if (x.tag === 'DUM') out.igDum ??= x.d; else if (x.tag.startsWith('US')) out.igUs ??= x.d; }
+    if (out.igDum == null && out.igUs == null) { if (igs.length > 1) { out.igUs = igs[0].d; out.igDum = igs[1].d; } else if (dum) out.igDum = igs[0].d; else if (us) out.igUs = igs[0].d; else out.igDum = igs[0].d; }
+  }
   return out;
 }
 export function tipagemFrom(s) { const t = clean(s).toUpperCase().replace(/\s/g, ''); const m = t.match(/^(AB|A|B|O)\s*([+-]|POS|NEG)/i); if (!m) return ''; return `${m[1]} ${/[+]|POS/.test(m[2]) ? 'positivo' : 'negativo'}`; }
@@ -59,12 +64,12 @@ function consultFields(f) {
   const ef = joined(f, 'ef', ' '); const pesoL = first(f, 'peso'); const paL = first(f, 'pa'); const abd = first(f, 'abdome') + ' ' + (f.abdome || []).slice(1).join(' ');
   const pa = paL.match(/(\d{2,3})\s*[X\/]\s*(\d{2,3})/i);
   const cd = (f.cd || []).map(clean).filter(Boolean); const ret = cd.filter(l => /^RETORNO\b/i.test(l)); const cdRest = cd.filter(l => !/^RETORNO\b/i.test(l));
-  const edemaL = first(f, 'edema'); const edema = /^SEM\s+EDEMA/i.test(edemaL) ? 'ausente' : (edemaL.match(/\+{1,3}/)?.[0] || '');
+  const edemaL = first(f, 'edema'); const cruz = edemaL.match(/(\d)\s*\+/); const edema = /^SEM\s+EDEMA/i.test(edemaL) ? 'ausente' : cruz ? '+'.repeat(Math.max(1, Math.min(3, +cruz[1]))) : (edemaL.match(/\+{1,3}/)?.[0] || (edemaL ? '+' : ''));
   return {
     gpa, tipagem: tipagemFrom(first(f, 'gs')), gsRaw: first(f, 'gs'), toxo: first(f, 'toxo'), planejada: first(f, 'plan'),
     vac: { hepb: vacStatus(first(f, 'hepb')), dtpa: vacStatus(first(f, 'dtpa')), influenza: vacStatus(first(f, 'influenza')), covid: vacStatus(first(f, 'covid')), vsr: vacStatus(first(f, 'vsr')) },
     exames: (f.exames || []).map(clean).filter(Boolean), hpp: joined(f, 'hpp', ' '), queixa: joined(f, 'queixas', ' '), ef,
-    vitals: { peso: num(pesoL.match(/^[^H]*?(\d+(?:[.,]\d+)?)\s*KG/i)?.[1] || ''), altura: num(pesoL.match(/H\s*:\s*(\d+(?:[.,]\d+)?)/i)?.[1] || ''), pa: pa ? `${pa[1]}/${pa[2]}` : '' },
+    vitals: { peso: num(pesoL.match(/^[^H]*?(\d+(?:[.,]\d+)?)\s*KG/i)?.[1] || ''), altura: (h => (h && +h < 3 ? String(Math.round(+h * 100)) : h))(num(pesoL.match(/H\s*:\s*(\d+(?:[.,]\d+)?)/i)?.[1] || '')), pa: pa ? `${pa[1]}/${pa[2]}` : '' },
     au: num(abd.match(/U[FA]\s*:\s*(\d+(?:[.,]\d+)?)/i)?.[1] || ''), bcf: num(abd.match(/BCF\s*:\s*(\d+)/i)?.[1] || ''), toque: first(f, 'tv').replace(/^NR$/i, ''), edema,
     hd: (f.hd || []).map(clean).filter(Boolean), cd: cdRest, retorno: ret.join('; '),
   };
@@ -97,7 +102,9 @@ export function parseFicha(text, { fileName = '', modifiedYear = null } = {}) {
   let usIso = ''; const ud = dm(usRaw.usData, null);
   if (ud) { const ref = lastDate || toDate(iso(refYear, 12, 31)); const cand = [ref.getFullYear(), ref.getFullYear() - 1].map(y => toDate(iso(ud.y || y, ud.m, ud.d))).filter(x => (ref - x) / 864e5 >= 0 && (ref - x) / 864e5 <= 300); usIso = cand.length ? fromDate(cand[0]) : ''; }
   const dumDate = dumIso ? toDate(dumIso) : null, usBase = usIso && usRaw.usSem != null ? new Date(toDate(usIso).getTime() - (+usRaw.usSem * 7 + +usRaw.usDias) * 864e5) : null;
-  const base = dumDate || usBase;
+  let dumFromIG = false, dumD = dumDate;
+  if (!dumD && !usBase) { const k = cons.findIndex((c, i) => dated[i] && (c.gpa.igDum ?? c.gpa.igSecond ?? c.gpa.igFirst) != null); if (k >= 0) { const ig = cons[k].gpa.igDum ?? cons[k].gpa.igSecond ?? cons[k].gpa.igFirst; dumD = new Date(dated[k].getTime() - ig * 864e5); dumFromIG = true; warnings.push('DUM não informada: calculada a partir da IG registrada na ' + cons[k].n + 'ª consulta (confira)'); } }
+  const base = dumD || usBase;
   const consultas = cons.map((c, i) => {
     let dt = dated[i], est = false;
     if (!dt) {
@@ -114,8 +121,8 @@ export function parseFicha(text, { fileName = '', modifiedYear = null } = {}) {
   return {
     ok: !!nome && consultas.length > 0, fileName, warnings, raw,
     title, risco: /ALTO\s+RISCO/i.test(title) ? 'alto' : 'habitual',
-    paciente: { nome: nome.replace(/\s+/g, ' ').trim(), sus: first(head, 'sus').replace(/\D/g, ''), idade: num(first(head, 'idade')), proc: first(head, 'proc'), resid: first(head, 'resid'), parceria: first(head, 'parceria'), motivo: joined(head, 'motivo', ' '), emuso: joined(head, 'emuso', ' ') },
-    gestacao: { g: gp.g || '', p: gp.p || '', a: gp.a || '', dum: dumIso, usData: usIso, usSem: usRaw.usSem ?? '', usDias: usRaw.usDias ?? '', usarUsg: !!(usBase && (igA || !dumDate)), planejada: consultas.map(c => c.planejada).find(Boolean) || '' },
+    paciente: { nome: nome.replace(/\s+/g, ' ').trim(), sus: first(head, 'sus').replace(/\D/g, ''), idade: num(first(head, 'idade')), proc: first(head, 'proc'), resid: first(head, 'resid'), parceria: first(head, 'parceria'), motivo: joined(head, 'motivo', ' '), emuso: joined(head, 'emuso', '; ') },
+    gestacao: { g: gp.g || '', p: gp.p || '', a: gp.a || '', dum: dumIso || (dumFromIG ? fromDate(dumD) : ''), usData: usIso, usSem: usRaw.usSem ?? '', usDias: usRaw.usDias ?? '', usarUsg: !!(usBase && (igA || !dumDate)), planejada: consultas.map(c => c.planejada).find(Boolean) || '' },
     consultas,
   };
 }

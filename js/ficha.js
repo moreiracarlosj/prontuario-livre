@@ -39,7 +39,7 @@ function hppDefault(p) {
 
 export function fichaConsulta(p, e, n) {
   const pn = p.prenatal || {}, d = e.date.slice(0, 10), info = pnInfo(pn, d), v = e.vitals || {}, x = e.pn || {};
-  const igUs = info.usgDum ? diffDays(info.usgDum, parseDate(d)) : null, igDum = info.dum ? diffDays(info.dum, parseDate(d)) : null;
+  const igUs = e.snap?.igUs ?? (info.usgDum ? diffDays(info.usgDum, parseDate(d)) : null), igDum = e.snap?.igDum ?? (info.dum ? diffDays(info.dum, parseDate(d)) : null);
   const gpa = `G${esc(pn.g || '')}P${esc(pn.p || '')}${pn.a ? 'A' + esc(pn.a) : ''}`;
   const igTxt = `${gpa}. IG: ${igUs != null ? sd(igUs) : sd(info.igAt(d))} ${info.usgDum ? `(US ${short(pn.usgData)} COM ${esc(pn.usgSem)}+${esc(pn.usgDias || 0)})` : '(US COM)'} IG: ${igDum != null ? sd(igDum) : 'S + D'} ${info.dum ? `(DUM ${short(pn.dum)})` : '(DUM)'}`;
   const sn = e.snap; const vac = k => { if (sn) return E(sn.vac?.[k] || ''); const t = pn.vacinas?.[k] || {}; return E(t.ok ? 'OK' + (t.data ? ' ' + short(t.data) : '') : (t.obs || '')); };
@@ -48,7 +48,7 @@ export function fichaConsulta(p, e, n) {
   const edema = x.edema === 'ausente' || !x.edema ? 'SEM EDEMA DE MMII' : `EDEMA DE MMII ${x.edema}`;
   const cd = [...lines(e.conduta)];
   if (!cd.some(l => /^ORIENT/i.test(l))) cd.unshift('ORIENTO');
-  if (e.prescricao?.some(i => i.nome)) cd.push('PRESCRIÇÃO: ' + e.prescricao.filter(i => i.nome).map(i => i.nome).join('; '));
+  if (e.prescricao?.some(i => i.nome)) cd.push('PRESCRIÇÃO: ' + e.prescricao.filter(i => i.nome).map(i => (i.acao ? i.acao + ' ' : '') + i.nome).join('; '));
   if (e.exames?.length) cd.push('SOLICITO: ' + e.exames.join('; '));
   if (e.retorno) cd.push(e.retorno.replace(/\.$/, ''));
   const hd = (e.hipoteses || []).map(h => h.desc);
