@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prontuário Livre</title>
+<meta name="description" content="Prontuário eletrônico gratuito para médicos generalistas e ginecologistas-obstetras. Seus dados ficam no seu Google Drive.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b7a75'/%3E%3Cpath d='M14 7h4v7h7v4h-7v7h-4v-7H7v-4h7z' fill='white'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/app.css">
+<script src="config.js"></script>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <a class="brand" href="#/"><span class="logo-mark"></span><span>Prontuário<br><small>Livre</small></span></a>
+    <nav id="nav"></nav>
+    <div class="side-foot"><div id="sync-pill" class="sync-pill" role="button" tabindex="0"></div></div>
+  </aside>
+  <div id="main">
+    <header id="topbar">
+      <button class="icon-btn only-m" id="btn-menu" aria-label="Menu"></button>
+      <button id="btn-search" class="search-btn"></button>
+      <button class="btn pri" id="btn-new-consult"></button>
+    </header>
+    <main id="view" tabindex="-1"></main>
+  </div>
+</div>
+<div id="modal-root"></div><div id="toast-root"></div><div id="print-root"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
