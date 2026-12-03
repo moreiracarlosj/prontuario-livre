@@ -44,7 +44,7 @@ function resumo(t, p) {
   <div class="row"><span class="save-ind" id="sv">Salvo automaticamente</span><button class="btn danger right sm" id="del">Excluir paciente</button></div>`;
   const save = debounce(() => { db.savePatient(p); $('#sv', t).textContent = 'Salvo ✔'; }, 500);
   bindForm(t, p, () => { $('#sv', t).textContent = 'Salvando…'; save(); });
-  $('#del', t).onclick = async () => { if (await confirmBox(`Excluir ${p.nome} e TODO o histórico? Esta ação não pode ser desfeita.`, 'Excluir', true)) { db.deletePatient(p.id); toast('Paciente excluído'); go('#/pacientes'); } };
+  $('#del', t).onclick = async () => { if (await confirmBox(`Excluir ${p.nome} e TODO o histórico? Esta ação não pode ser desfeita.`, 'Excluir', true)) { save.cancel(); db.deletePatient(p.id); toast('Paciente excluído'); go('#/pacientes'); } };
   return () => save.flush();
 }
 

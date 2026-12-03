@@ -28,7 +28,7 @@ export function ageText(nasc, ref) {
   if (a.anos === 1) return `1 ano${a.meses ? ` e ${a.meses} m` : ''}`;
   return `${a.meses} meses`;
 }
-export const debounce = (fn, ms = 400) => { let t; const f = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; f.flush = (...a) => { clearTimeout(t); fn(...a); }; return f; };
+export const debounce = (fn, ms = 400) => { let t, pend = false; const f = (...a) => { clearTimeout(t); pend = true; t = setTimeout(() => { pend = false; fn(...a); }, ms); }; f.flush = (...a) => { clearTimeout(t); if (pend) { pend = false; fn(...a); } }; f.cancel = () => { clearTimeout(t); pend = false; }; return f; };
 export const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 export const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
 export function setPath(o, p, v) { const ks = p.split('.'); const last = ks.pop(); const t = ks.reduce((a, k) => (a[k] ??= {}), o); t[last] = v; }
