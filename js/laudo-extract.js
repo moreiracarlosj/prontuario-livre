@@ -50,7 +50,8 @@ export function mapearLeitura(itens = [], extra = {}) {
 
 // ---------- Gemini (visão) ----------
 export const GEMINI_PADRAO = 'gemini-2.5-flash';
-export const getGeminiKey = () => { try { return localStorage.getItem('pl_gemini') || ''; } catch { return ''; } };
+export const keyPropria = () => { try { return localStorage.getItem('pl_gemini') || ''; } catch { return ''; } };
+export const getGeminiKey = () => keyPropria() || window.APP_CONFIG?.geminiKey || '';
 export const setGeminiKey = k => { try { k ? localStorage.setItem('pl_gemini', k.trim()) : localStorage.removeItem('pl_gemini'); } catch { } };
 export const getGeminiModel = () => { try { return localStorage.getItem('pl_gemini_m') || GEMINI_PADRAO; } catch { return GEMINI_PADRAO; } };
 export const setGeminiModel = m => { try { m ? localStorage.setItem('pl_gemini_m', m.trim()) : localStorage.removeItem('pl_gemini_m'); } catch { } };

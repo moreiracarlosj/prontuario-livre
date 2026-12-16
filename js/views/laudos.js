@@ -5,18 +5,19 @@ import { paperHTML, fitPaper, printPapers } from '../paper.js';
 import { patientPicker } from '../components.js';
 import { go, newPatientModal } from '../actions.js';
 import { LAUDO_TIPOS, MEDIDAS, VARIANTES, novoLaudo, datacao, buildLaudoHTML, trunc1, num, igTxt } from '../laudo-model.js';
-import { reduzirImagem, lerComGemini, lerComOCR, getGeminiKey, setGeminiKey, getGeminiModel, setGeminiModel, GEMINI_PADRAO } from '../laudo-extract.js';
+import { reduzirImagem, lerComGemini, lerComOCR, getGeminiKey, keyPropria, setGeminiKey, getGeminiModel, setGeminiModel, GEMINI_PADRAO } from '../laudo-extract.js';
 import * as sync from '../sync.js';
 
 export const handoff = { data: null }; // leitura feita em #/laudos, usada ao abrir o editor
 
 const novoSid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
 const fotoUrl = sid => `${location.origin}${location.pathname}#/foto/${sid}`;
-let qrLib = null;
-function carregarQR() {
-  if (window.qrcode) return Promise.resolve();
-  return qrLib ||= new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'js/vendor/qrcode.js'; s.onload = res; s.onerror = () => rej(new Error('Não foi possível carregar o gerador de QR code.')); document.head.append(s); });
-}
+const loadScript = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Não foi possível carregar um componente do app. Verifique a internet.')); document.head.append(s); });
+let qrLib = null, peerLib = null;
+const carregarQR = () => window.qrcode ? Promise.resolve() : (qrLib ||= loadScript('js/vendor/qrcode.js'));
+const carregarPeer = () => window.Peer ? Promise.resolve() : (peerLib ||= loadScript('js/vendor/peerjs.min.js'));
+const peerOpts = () => ({ debug: 0, ...(window.APP_CONFIG?.peer || {}) });
+const PREF = 'plv-'; // prefixo dos ids de pareamento
 
 // ======================= #/laudos : captura, leitura e lista =======================
 export function laudosView(view) {
@@ -34,10 +35,10 @@ export function laudosView(view) {
         <label class="btn">${icon('upload')} Escolher da galeria<input type="file" id="f-gal" accept="image/*" multiple hidden></label>
         <button class="btn" id="b-qr">${icon('search')} Receber do celular (QR code)</button></div>
       <div class="lz-thumbs" id="thumbs">${fotos.map((f, i) => `<div class="lz-th"><img src="${f.url}" alt="Foto ${i + 1}"><button class="icon-btn" data-rm="${i}" aria-label="Remover foto">${icon('x', 14)}</button></div>`).join('') || '<div class="muted sm">Nenhuma foto ainda.</div>'}</div>
-      <details class="lz-set" ${key ? '' : 'open'}><summary>Leitura das fotos ${key ? '(Gemini ativo)' : '— configurar'}</summary>
-        <label class="f"><span>Chave de API do Gemini (grátis no Google AI Studio)</span><input id="gk" type="password" value="${esc(key)}" placeholder="Cole sua chave" autocomplete="off"></label>
+      <details class="lz-set" ${key ? '' : 'open'}><summary>Leitura das fotos ${key ? (keyPropria() ? '(Gemini com a sua chave)' : '(Gemini ativo)') : '— configurar'}</summary>
+        <label class="f"><span>Sua chave de API do Gemini (opcional; grátis no Google AI Studio)</span><input id="gk" type="password" value="${esc(keyPropria())}" placeholder="${key && !keyPropria() ? 'Usando a chave do site. Cole a sua para trocar' : 'Cole sua chave'}" autocomplete="off"></label>
         <label class="f"><span>Modelo</span><input id="gm" value="${esc(getGeminiModel())}" placeholder="${GEMINI_PADRAO}"></label>
-        <p class="hint">A chave fica só neste navegador. <b>Atenção (LGPD):</b> as fotos contêm o nome da paciente e são enviadas ao Google (Gemini) para leitura. Sem chave, o app usa OCR no próprio navegador (nada sai do aparelho, porém menos preciso).</p></details>
+        <p class="hint">Sua chave fica só neste navegador. <b>Atenção (LGPD):</b> as fotos contêm o nome da paciente e são enviadas ao Google (Gemini) para leitura. Sem chave, o app usa OCR no próprio navegador (nada sai do aparelho, porém menos preciso).</p></details>
       <div class="row" style="margin-top:10px"><label class="row sm muted">Tipo de laudo: <select id="tp" style="width:auto">${Object.entries(LAUDO_TIPOS).map(([k, v]) => `<option value="${k}" ${k === tipo ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
         <span class="grow"></span><button class="btn" id="b-manual">Preencher sem fotos</button><button class="btn pri" id="b-ler" ${fotos.length && tipo === 'morf2' ? '' : 'disabled'}>Ler fotos e montar laudo</button></div>
       ${tipo === 'doppler' ? '<p class="hint">No Doppler materno os IPs das artérias uterinas são digitados no laudo (a leitura por foto é só para a morfológica).</p>' : ''}
@@ -96,52 +97,59 @@ export function laudosView(view) {
   }
   function escolherPaciente() { patientPicker({ title: 'Laudo para qual paciente?', onPick: p => go(`#/laudo/${p.id}/novo?tipo=${tipo}`), onNew: n => newPatientModal({ nome: n }) }); }
 
-  // ---- QR code: o celular envia as fotos pelo seu Drive ----
+  // ---- QR code: o celular envia as fotos direto ao computador (WebRTC), sem login e sem passar pelo Drive ----
   async function abrirQR() {
-    if (!sync.isConnected()) { toast('Conecte o Google Drive em Configurações para usar o QR code (as fotos passam pelo seu Drive).', 'err'); return; }
-    try { await carregarQR(); await sync.relayAuth(false); } catch (e) { toast(e.message, 'err'); return; }
+    try { await Promise.all([carregarQR(), carregarPeer()]); } catch (e) { toast(e.message, 'err'); return; }
     sid = novoSid(); const qr = window.qrcode(0, 'M'); qr.addData(fotoUrl(sid)); qr.make();
     const node = document.createElement('div');
-    node.innerHTML = `<div class="lz-qr" data-url="${esc(fotoUrl(sid))}">${qr.createSvgTag(5, 2)}</div><p class="sm muted" style="text-align:center;word-break:break-all">Ou abra no celular: ${esc(fotoUrl(sid))}</p><p class="muted sm" style="text-align:center">Abra a câmera do celular e aponte para o QR code. No celular, entre com a <b>mesma conta Google</b> e tire as fotos — elas aparecem aqui sozinhas.</p><div id="qr-st" class="sm" style="text-align:center" role="status">Aguardando fotos do celular…</div>`;
+    node.innerHTML = `<div class="lz-qr" data-url="${esc(fotoUrl(sid))}">${qr.createSvgTag(5, 2)}</div><p class="sm muted" style="text-align:center;word-break:break-all">Ou abra no celular: ${esc(fotoUrl(sid))}</p><p class="muted sm" style="text-align:center">Aponte a câmera do celular para o QR code e tire as fotos. Elas aparecem aqui na hora. Mantenha esta janela aberta.</p><div id="qr-st" class="sm" style="text-align:center" role="status">Aguardando o celular…</div>`;
     const m = modal({ title: 'Receber fotos do celular', node, actions: [{ label: 'Concluir', cls: 'pri' }] });
-    const mySid = sid; let n = 0, busy = false;
-    const tick = async () => {
-      if (!m.el.isConnected) return clearInterval(iv); if (busy) return; busy = true;
-      try {
-        const fl = await sync.relayList(mySid);
-        for (const f of fl) { const blob = await sync.relayDownload(f.id); const file = new File([blob], f.name, { type: blob.type || 'image/jpeg' }); fotos.push({ file, url: URL.createObjectURL(file) }); await sync.relayDelete(f.id); n++; }
-        if (fl.length) { leitura = null; const st = $('#qr-st', m.el); if (st) st.textContent = `${n} foto${n > 1 ? 's' : ''} recebida${n > 1 ? 's' : ''}. Pode tirar mais.`; }
-      } catch (e) { const st = $('#qr-st', m.el); if (st) st.textContent = e.message; }
-      busy = false;
-    };
-    const iv = setInterval(tick, 3000); tick();
-    const obs = new MutationObserver(() => { if (!m.el.isConnected) { obs.disconnect(); clearInterval(iv); if (n) draw(); } }); obs.observe(document.body, { childList: true, subtree: true });
+    const st = t => { const e = $('#qr-st', m.el); if (e) e.textContent = t; }; let n = 0;
+    const peer = new window.Peer(PREF + sid, peerOpts());
+    peer.on('error', e => st(['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type) ? 'Sem conexão com o serviço de pareamento. Verifique a internet.' : 'Erro de conexão: ' + e.type));
+    peer.on('connection', c => {
+      c.on('open', () => st('Celular conectado. Tire as fotos.'));
+      c.on('data', d => {
+        if (!d?.buf) return; n++; const file = new File([d.buf], d.name || `foto${n}.jpg`, { type: d.type || 'image/jpeg' });
+        fotos.push({ file, url: URL.createObjectURL(file) }); leitura = null; st(`${n} foto${n > 1 ? 's' : ''} recebida${n > 1 ? 's' : ''}. Pode tirar mais.`);
+      });
+      c.on('close', () => st('Celular desconectado.'));
+    });
+    const obs = new MutationObserver(() => { if (!m.el.isConnected) { obs.disconnect(); peer.destroy(); if (n) draw(); } }); obs.observe(document.body, { childList: true, subtree: true });
   }
   draw();
   return () => fotos.forEach(f => URL.revokeObjectURL(f.url));
 }
 
-// ======================= #/foto/<sessão> : página do celular =======================
+// ======================= #/foto/<sessão> : página do celular (sem login) =======================
 export function fotoView(view, [sid]) {
-  let logado = false; const enviados = [];
-  const draw = (msg = '') => {
+  const enviados = []; let conn = null, peer = null, pronto = false; let msg = 'Conectando ao computador…';
+  const draw = () => {
     view.innerHTML = `<div class="card" style="max-width:520px;margin:0 auto"><h2>${icon('upload')} Enviar fotos para o computador</h2>
-      <p class="muted sm">As fotos vão para a sua pasta no Google Drive e o computador as recolhe. Use a mesma conta Google do consultório.</p>
-      ${logado ? `<div class="row" style="flex-wrap:wrap;gap:8px"><label class="btn pri">${icon('plus')} Tirar foto<input type="file" id="f-cam" accept="image/*" capture="environment" hidden></label><label class="btn">${icon('upload')} Escolher da galeria<input type="file" id="f-gal" accept="image/*" multiple hidden></label></div>`
-        : '<button class="btn pri" id="b-login">Entrar com Google</button>'}
-      <div class="sm" role="status" style="margin-top:10px">${esc(msg)}</div>
-      <ul class="lz-sent">${enviados.map(e => `<li>${e.ok ? '✔' : '✖'} ${esc(e.nome)}</li>`).join('')}</ul></div>`;
-    $('#b-login', view)?.addEventListener('click', async () => { try { await sync.relayAuth(true); logado = true; draw('Pronto. Tire as fotos das telas do relatório.'); } catch (e) { draw(e.message); } });
+      <p class="muted sm">As fotos vão direto para o computador onde o laudo está aberto. Mantenha aquela tela aberta.</p>
+      <div class="row" style="flex-wrap:wrap;gap:8px"><label class="btn pri ${pronto ? '' : 'off'}">${icon('plus')} Tirar foto<input type="file" id="f-cam" accept="image/*" capture="environment" hidden ${pronto ? '' : 'disabled'}></label><label class="btn ${pronto ? '' : 'off'}">${icon('upload')} Escolher da galeria<input type="file" id="f-gal" accept="image/*" multiple hidden ${pronto ? '' : 'disabled'}></label></div>
+      <div class="sm" role="status" style="margin-top:10px">${esc(msg)}</div><ul class="lz-sent">${enviados.map(e => `<li>${e.ok ? '✔' : '…'} ${esc(e.nome)}</li>`).join('')}</ul></div>`;
     const env = async fl => {
       for (const f of fl) {
-        try { draw(`Enviando ${f.name || 'foto'}…`); const im = await reduzirImagem(f, 2200, 0.9); await sync.relayUpload(sid, im.blob, `${Date.now()}_${enviados.length}.jpg`); enviados.push({ nome: `Foto ${enviados.length + 1}`, ok: true }); }
-        catch (e) { enviados.push({ nome: f.name || 'foto', ok: false }); draw(e.message); return; }
+        const it = { nome: `Foto ${enviados.length + 1}`, ok: false }; enviados.push(it); msg = `Enviando ${it.nome}…`; draw();
+        try { const im = await reduzirImagem(f, 2200, 0.9); conn.send({ name: `${Date.now()}.jpg`, type: 'image/jpeg', buf: await im.blob.arrayBuffer() }); it.ok = true; }
+        catch (e) { msg = 'Falha ao enviar: ' + e.message; draw(); return; }
       }
-      draw('Enviado! Veja no computador. Pode tirar mais fotos.');
+      msg = 'Enviado! Veja no computador. Pode tirar mais fotos.'; draw();
     };
     $('#f-cam', view)?.addEventListener('change', e => env([...e.target.files])); $('#f-gal', view)?.addEventListener('change', e => env([...e.target.files]));
   };
   draw();
+  carregarPeer().then(() => {
+    peer = new window.Peer(peerOpts());
+    peer.on('error', e => { msg = e.type === 'peer-unavailable' ? 'Não encontrei o computador. Confira se a janela do QR code continua aberta e leia o código de novo.' : 'Erro de conexão: ' + e.type; pronto = false; draw(); });
+    peer.on('open', () => {
+      conn = peer.connect(PREF + sid, { reliable: true });
+      conn.on('open', () => { pronto = true; msg = 'Conectado. Tire as fotos das telas do relatório.'; draw(); });
+      conn.on('close', () => { pronto = false; msg = 'Conexão encerrada. Leia o QR code de novo.'; draw(); });
+    });
+  }).catch(e => { msg = e.message; draw(); });
+  return () => { try { peer?.destroy(); } catch { } };
 }
 
 // ======================= #/laudo/<paciente>/<id|novo> : editor =======================
