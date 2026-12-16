@@ -100,9 +100,9 @@ async function ensureSub(parent, name) {
   saveMeta(); return subs[name];
 }
 // Cria/atualiza um Google Doc (convertido do HTML) com a ficha da paciente, na subpasta "Pré-natal"
-export async function exportDocToDrive(key, nome, html) {
+export async function exportDocToDrive(key, nome, html, subNome = 'Pré-natal') {
   await getToken(false).catch(e => { throw Object.assign(new Error('Reconecte ao Google Drive (Configurações) para exportar.'), { auth: true }); });
-  const folder = await ensureFolder(); const sub = await ensureSub(folder, 'Pré-natal');
+  const folder = await ensureFolder(); const sub = await ensureSub(folder, subNome);
   const ex = ((state.meta.drive.exports) ||= {}); let id = ex[key];
   if (id) { try { await g(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media&fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'text/html; charset=UTF-8' }, body: html }); } catch { id = null; } }
   if (!id) {
@@ -202,3 +202,21 @@ export function startAutoSync() {
   setInterval(() => { if (isConnected() && token && document.visibilityState === 'visible') syncNow(); }, 180000);
   window.addEventListener('beforeunload', e => { if (isConnected() && syncInfo.status !== 'idle' && syncInfo.status !== 'off') { /* aviso leve */ } });
 }
+
+// ---- Ponte de fotos (QR code): o celular envia fotos para uma pasta do SEU Drive e o computador as recolhe ----
+// Nada passa por servidor nosso: ambos usam a mesma conta Google (escopo drive.file).
+export async function relayAuth(interactive) { await getToken(interactive); }
+async function relayFolder() { return ensureSub(await ensureFolder(), 'Fotos'); }
+export async function relayUpload(sid, blob, nome) {
+  const folder = await relayFolder(); const b = 'plr' + Date.now();
+  const meta = JSON.stringify({ name: `${sid}_${nome}`, parents: [folder], mimeType: blob.type || 'image/jpeg' });
+  const body = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${b}\r\nContent-Type: ${blob.type || 'image/jpeg'}\r\n\r\n`, blob, `\r\n--${b}--`]);
+  return (await (await g('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body })).json());
+}
+export async function relayList(sid) {
+  const folder = await relayFolder();
+  const q = encodeURIComponent(`name contains '${sid}_' and '${folder}' in parents and trashed=false`);
+  return (await (await g(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,createdTime)&orderBy=createdTime&pageSize=50`)).json()).files || [];
+}
+export async function relayDownload(id) { return (await g(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).blob(); }
+export async function relayDelete(id) { try { await g(`https://www.googleapis.com/drive/v3/files/${id}`, { method: 'DELETE' }); } catch { } }

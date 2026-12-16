@@ -11,16 +11,17 @@ import { docView } from './views/doc.js';
 import { layoutView } from './views/layouts.js';
 import { settingsView, helpView, onboardingView } from './views/settings.js';
 import { importarView } from './views/importar.js';
+import { laudosView, laudoView, fotoView } from './views/laudos.js';
 
 const routes = [
   [/^$/, dashboard], [/^pacientes$/, patientList], [/^paciente\/([^/]+)$/, patientView], [/^consulta\/([^/]+)\/([^/]+)$/, encounterView],
-  [/^doc\/([^/]+)\/([^/]+)$/, docView], [/^layouts(?:\/([^/]+))?$/, layoutView], [/^config$/, settingsView], [/^ajuda$/, helpView], [/^inicio$/, onboardingView], [/^importar$/, importarView],
+  [/^doc\/([^/]+)\/([^/]+)$/, docView], [/^layouts(?:\/([^/]+))?$/, layoutView], [/^config$/, settingsView], [/^ajuda$/, helpView], [/^inicio$/, onboardingView], [/^importar$/, importarView], [/^laudos$/, laudosView], [/^laudo\/([^/]+)\/([^/]+)$/, laudoView], [/^foto\/([^/]+)$/, fotoView],
 ];
 let cleanup = null;
 
 async function route() {
   const [path, qs] = (location.hash.slice(2) || '').split('?'); const q = Object.fromEntries(new URLSearchParams(qs || ''));
-  if (db.needsSetup() && path !== 'inicio') return go('#/inicio');
+  if (db.needsSetup() && path !== 'inicio' && !path.startsWith('foto/')) return go('#/inicio');
   if (cleanup) { try { await cleanup(); } catch (e) { console.error(e); } cleanup = null; }
   const view = $('#view'); view.innerHTML = ''; $('#sidebar').classList.remove('open');
   for (const [re, fn] of routes) {
@@ -34,9 +35,9 @@ async function route() {
 }
 
 function drawNav(path = '') {
-  const items = [['', 'home', 'Início'], ['pacientes', 'users', 'Pacientes'], ['importar', 'upload', 'Importar fichas'], ['layouts', 'layout', 'Papéis e logos'], ['config', 'settings', 'Configurações'], ['ajuda', 'help', 'Ajuda']];
+  const items = [['', 'home', 'Início'], ['pacientes', 'users', 'Pacientes'], ['laudos', 'file', 'Laudos'], ['importar', 'upload', 'Importar fichas'], ['layouts', 'layout', 'Papéis e logos'], ['config', 'settings', 'Configurações'], ['ajuda', 'help', 'Ajuda']];
   const root = path.split('/')[0];
-  $('#nav').innerHTML = items.map(([h, ic, t]) => `<a href="#/${h}" class="${root === h || (h === 'pacientes' && ['paciente', 'consulta', 'doc'].includes(root)) ? 'on' : ''}">${icon(ic)}${t}</a>`).join('');
+  $('#nav').innerHTML = items.map(([h, ic, t]) => `<a href="#/${h}" class="${root === h || (h === 'pacientes' && ['paciente', 'consulta', 'doc'].includes(root)) || (h === 'laudos' && root === 'laudo') ? 'on' : ''}">${icon(ic)}${t}</a>`).join('');
   $('#btn-search').innerHTML = `${icon('search')} <span>Buscar paciente ou ação…</span> <kbd>Ctrl K</kbd>`;
   $('#btn-new-consult').innerHTML = `${icon('plus')}<span> Nova consulta</span>`;
   $('#btn-menu').innerHTML = icon('menu', 22);

@@ -72,6 +72,6 @@ function documentos(t, p) {
     const n = e.target.closest('[data-n]'); if (n) return go(`#/doc/${p.id}/novo?tipo=${n.dataset.n}`);
     if (e.target.closest('#more')) return docMenu(p);
     const d = e.target.closest('[data-del]'); if (d) { e.stopPropagation(); if (await confirmBox('Excluir este documento?', 'Excluir', true)) { p.documents = p.documents.filter(x => x.id !== d.dataset.del); db.savePatient(p); documentos(t, p); } return; }
-    const it = e.target.closest('.list-item'); if (it) go(`#/doc/${p.id}/${it.dataset.id}`);
+    const it = e.target.closest('.list-item'); if (it) go(`#/${p.documents.find(x => x.id === it.dataset.id)?.type === 'laudo' ? 'laudo' : 'doc'}/${p.id}/${it.dataset.id}`);
   };
 }

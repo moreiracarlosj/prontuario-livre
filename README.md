@@ -44,3 +44,6 @@ Configuração (uma vez, no mesmo projeto do Google Cloud do login):
 4. Cole a chave em `config.js` (`googlePickerKey`) e publique. A chave é pública por natureza.
 
 Se uma pasta escolhida não entregar os arquivos de dentro, abra a pasta no seletor e selecione os documentos (Ctrl+A).
+
+## Laudos de ultrassom (v0.3)
+Menu **Laudos**: fotografe (ou escolha da galeria, ou envie pelo celular via **QR code**) as telas do relatório do ultrassom; o sistema lê as medidas e preenche o laudo (morfológica do 2º trimestre; Doppler materno é digitado). A leitura usa o **Gemini** com a chave gratuita do próprio médico (Configurações na tela de Laudos) ou, sem chave, OCR no navegador (menos preciso). O QR code usa o seu Google Drive como ponte (pasta `Prontuário Livre/Fotos`, apagada após o recebimento). Sempre revise os valores antes de imprimir. Valores do aparelho são truncados em 1 casa, como nos laudos do médico.
